@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sequenciador de Etiquetas · Demo</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
+<style>
+:root{--bg:#0f1419;--panel:#171e26;--line:#26313d;--fg:#e6edf3;--muted:#8b98a5;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:18px;margin:0}
+header small{color:var(--muted)}
+main{padding:20px;display:grid;gap:18px;max-width:1300px;margin:0 auto}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:18px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h2{font-size:15px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+table{width:100%;border-collapse:collapse}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-size:12px;color:var(--muted);text-transform:uppercase}
+tbody tr:hover{background:#1d2630}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600}
+.b-ok{background:#14532d;color:#86efac}.b-wait{background:#422006;color:#fcd34d}.b-off{background:#3f1d1d;color:#fca5a5}
+button,select,input{font:inherit;color:var(--fg);background:#0b1016;border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+button{background:var(--accent);border-color:var(--accent);font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
+button.sm{padding:4px 9px;font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.kpi b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--muted);font-size:12px;text-transform:uppercase}
+.labels{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.label{width:300px;background:#fff;color:#000;border-radius:4px;padding:8px 10px;font-family:Arial,sans-serif}
+.label .top{display:flex;justify-content:space-between;font-weight:700;font-size:13px}
+.label .seq{font-size:28px;font-weight:800;text-align:center;margin:2px 0}
+.label .desc{font-size:12px;text-align:center}
+.label svg{width:100%;height:46px}
+.muted{color:var(--muted)}
+.toast{position:fixed;right:16px;bottom:16px;background:var(--ok);color:#052e16;padding:10px 14px;border-radius:6px;font-weight:600;display:none}
+@media print{body *{visibility:hidden}#printArea,#printArea *{visibility:visible}#printArea{position:absolute;left:0;top:0}.label{page-break-inside:avoid;border:1px solid #000}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Sequenciador de Etiquetas</h1><small>Geração de etiquetas na sequência da linha de montagem · dados fictícios</small></div>
+  <div class="row"><button id="btnTick">Simular entrada de veículo</button><button class="ghost" id="btnAuto">Auto: off</button></div>
+</header>
+<main>
+  <section class="kpis">
+    <div class="kpi"><span>Veículos na fila</span><b id="kFila">0</b></div>
+    <div class="kpi"><span>Etiquetas geradas hoje</span><b id="kEtq">0</b></div>
+    <div class="kpi"><span>Impressoras ativas</span><b id="kImp">0</b></div>
+    <div class="kpi"><span>Última sequência</span><b id="kSeq">-</b></div>
+  </section>
+  <div class="grid">
+    <section class="card">
+      <h2>Fila de produção</h2>
+      <div style="overflow-x:auto"><table><thead><tr><th>Seq.</th><th>VIN</th><th>Modelo</th><th>Versão</th><th>Cor</th><th>Entrada</th><th>Status</th><th></th></tr></thead><tbody id="tbFila"></tbody></table></div>
+    </section>
+    <section class="card">
+      <h2>Impressoras</h2>
+      <table><thead><tr><th>Posto</th><th>Qtd/lote</th><th>Ativa</th></tr></thead><tbody id="tbImp"></tbody></table>
+      <p class="muted" style="font-size:12px">Cada posto imprime as peças do seu grupo. A quantidade por lote define quantas etiquetas saem por impressão.</p>
+    </section>
+  </div>
+  <section class="card">
+    <h2>Reimpressão</h2>
+    <div class="row">
+      <select id="rImp"></select>
+      <label class="muted">Sequência <input id="rIni" type="number" style="width:90px"></label>
+      <label class="muted">até <input id="rFim" type="number" style="width:90px"></label>
+      <button id="btnReimp">Gerar etiquetas</button>
+      <button class="ghost" id="btnPrint">Imprimir</button>
+    </div>
+    <div id="printArea" class="labels"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+var MODELOS=[{m:'SUV-M',v:['LX','EX','LIMITED']},{m:'SUV-G',v:['PREMIUM','SPORT']},{m:'SEDAN',v:['BASE','TOP']}];
+var CORES=['BRANCO PEROLA','PRETO','PRATA','CINZA','AZUL','VERMELHO'];
+var PECAS={
+  'Para-choque dianteiro':{posto:'Para-choques',cod:'PCD'},
+  'Para-choque traseiro':{posto:'Para-choques',cod:'PCT'},
+  'Manta acustica':{posto:'Mantas',cod:'MAN'},
+  'Bateria':{posto:'Baterias',cod:'BAT'},
+  'Cortina airbag':{posto:'Cortinas',cod:'COR'},
+  'Spoiler traseiro':{posto:'Spoilers',cod:'SPO'},
+  'Quadro porta-malas':{posto:'Porta-malas',cod:'QPM'}
+};
+var KEY='seq_etq_demo_v1';
+var st=load();
+function load(){try{var s=JSON.parse(localStorage.getItem(KEY));if(s)return s}catch(e){}
+  var imp=[];Object.keys(PECAS).forEach(function(p){var n=PECAS[p].posto;if(!imp.some(function(i){return i.nome===n}))imp.push({nome:n,qtd:10,ativa:true})});
+  return{seq:1000,fila:[],impressoras:imp,geradas:0}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
+function $(id){return document.getElementById(id)}
+function rnd(a){return a[Math.floor(Math.random()*a.length)]}
+function vin(){var c='ABCDEFGHJKLMNPRSTUVWXYZ0123456789',s='9DM';for(var i=0;i<14;i++)s+=c[Math.floor(Math.random()*c.length)];return s}
+function hora(d){return new Date(d).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}
+function toast(t){var el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(function(){el.style.display='none'},2000)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+
+function entrada(){
+  var md=rnd(MODELOS);st.seq++;
+  st.fila.unshift({seq:st.seq,vin:vin(),modelo:md.m,versao:rnd(md.v),cor:rnd(CORES),ts:Date.now(),status:'Aguardando'});
+  if(st.fila.length>60)st.fila.pop();
+  processa();save();render();
+}
+function processa(){
+  var ativos=st.impressoras.filter(function(i){return i.ativa}).map(function(i){return i.nome});
+  st.fila.forEach(function(v){
+    if(v.status!=='Aguardando')return;
+    var n=Object.keys(PECAS).filter(function(p){return ativos.indexOf(PECAS[p].posto)>=0}).length;
+    v.status='Gerada';st.geradas+=n;
+  });
+}
+function etiquetas(posto,ini,fim){
+  var out=[];
+  st.fila.slice().reverse().forEach(function(v){
+    if(v.seq<ini||v.seq>fim)return;
+    Object.keys(PECAS).forEach(function(p){if(PECAS[p].posto===posto)out.push({v:v,peca:p,cod:PECAS[p].cod})});
+  });return out;
+}
+function render(){
+  $('kFila').textContent=st.fila.length;
+  $('kEtq').textContent=st.geradas;
+  $('kImp').textContent=st.impressoras.filter(function(i){return i.ativa}).length;
+  $('kSeq').textContent=st.fila.length?st.fila[0].seq:'-';
+  $('tbFila').innerHTML=st.fila.map(function(v){
+    var b=v.status==='Gerada'?'b-ok':'b-wait';
+    return '<tr><td><b>'+v.seq+'</b></td><td>'+v.vin+'</td><td>'+v.modelo+'</td><td>'+v.versao+'</td><td>'+v.cor+'</td><td>'+hora(v.ts)+'</td><td><span class="badge '+b+'">'+v.status+'</span></td><td><button class="ghost sm" data-r="'+v.seq+'">Reimprimir</button></td></tr>';
+  }).join('')||'<tr><td colspan="8" class="muted">Nenhum veículo na fila. Clique em "Simular entrada de veículo".</td></tr>';
+  $('tbImp').innerHTML=st.impressoras.map(function(i,ix){
+    return '<tr><td>'+esc(i.nome)+'</td><td><input type="number" min="1" value="'+i.qtd+'" data-q="'+ix+'" style="width:70px"></td><td><input type="checkbox" '+(i.ativa?'checked':'')+' data-a="'+ix+'"></td></tr>';
+  }).join('');
+  var sel=$('rImp').value;
+  $('rImp').innerHTML=st.impressoras.map(function(i){return '<option>'+esc(i.nome)+'</option>'}).join('');
+  if(sel)$('rImp').value=sel;
+}
+function gerar(){
+  var ini=+$('rIni').value,fim=+$('rFim').value||ini;
+  if(!ini){toast('Informe a sequência');return}
+  var lst=etiquetas($('rImp').value,Math.min(ini,fim),Math.max(ini,fim));
+  if(!lst.length){$('printArea').innerHTML='<p class="muted">Nenhuma etiqueta para esse posto/intervalo.</p>';return}
+  $('printArea').innerHTML=lst.map(function(e,i){
+    return '<div class="label"><div class="top"><span>'+e.v.modelo+' '+e.v.versao+'</span><span>'+e.cod+'</span></div><div class="seq">'+e.v.seq+'</div><div class="desc">'+e.peca.toUpperCase()+' · '+e.v.cor+'</div><svg id="bc'+i+'"></svg></div>';
+  }).join('');
+  lst.forEach(function(e,i){try{JsBarcode('#bc'+i,e.v.seq+'-'+e.cod+'-'+e.v.vin.slice(-6),{height:36,fontSize:11,margin:0})}catch(x){}});
+  toast(lst.length+' etiqueta(s) gerada(s)');
+}
+$('btnTick').onclick=entrada;
+var auto=null;
+$('btnAuto').onclick=function(){if(auto){clearInterval(auto);auto=null;this.textContent='Auto: off'}else{auto=setInterval(entrada,2500);this.textContent='Auto: on'}};
+$('btnReimp').onclick=gerar;
+$('btnPrint').onclick=function(){if(!$('printArea').children.length)gerar();window.print()};
+document.addEventListener('change',function(e){var t=e.target;
+  if(t.dataset.q!==undefined){st.impressoras[t.dataset.q].qtd=Math.max(1,+t.value||1);save();toast('Quantidade salva')}
+  if(t.dataset.a!==undefined){st.impressoras[t.dataset.a].ativa=t.checked;save();render()}});
+document.addEventListener('click',function(e){var r=e.target.closest('[data-r]');if(r){$('rIni').value=r.dataset.r;$('rFim').value=r.dataset.r;gerar();$('printArea').scrollIntoView({behavior:'smooth'})}});
+if(!st.fila.length){for(var i=0;i<6;i++)entrada()}else render();
+</script>
+</body>
+</html>
